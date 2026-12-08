@@ -83,10 +83,57 @@ test("history writes survive concurrent samplers, malformed files, restart and r
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test("chart output marks the forecast as dashed and preserves missing-data gaps", () => {
-  const svg = usageChartSvg({ mode: "forecast", provider: "codex", title: "Codex / Weekly", accounts: 1, left: 80, rate: 2, observedHours: 5, history: [{ at: start, value: 80 }], projection: [{ at: start, value: 80 }, { at: start + DAY, value: 32 }], now: start, since: start - DAY, dark: true });
+test("chart output marks the forecast as dashed, connects history gaps linearly, and draws zero drain for idle hours", () => {
+  const svg = usageChartSvg({
+    mode: "forecast",
+    provider: "codex",
+    title: "Codex / 7d",
+    accounts: 1,
+    left: 80,
+    rate: 2,
+    observedHours: 5,
+    history: [
+      { at: start - 12 * HOUR, value: 95 },
+      { at: start - 8 * HOUR, value: null },
+      { at: start - 2 * HOUR, value: 82 },
+      { at: start, value: 80 },
+    ],
+    projection: [
+      { at: start, value: 80 },
+      { at: start + DAY, value: 32 },
+    ],
+    now: start,
+    since: start - DAY,
+    dark: true,
+  });
   assert.match(svg, /stroke-dasharray="5 4"/);
   assert.ok(!svg.includes("NaN") && !svg.includes("Infinity"));
+  // History should be a single continuous stroke path (not split across the null gap).
+  const solidPaths = svg.match(/<path d="M[^"]+" fill="none" stroke="[^"]+" stroke-width="2\.4" \/>/g) ?? [];
+  assert.equal(solidPaths.length, 1);
+
+  const drainSvg = usageChartSvg({
+    mode: "drain",
+    provider: "antigravity",
+    title: "Antigravity / 7d",
+    accounts: 1,
+    left: 90,
+    rate: 2,
+    observedHours: 4,
+    history: [
+      { at: start - 4 * HOUR, value: null },
+      { at: start - 3 * HOUR, value: null },
+      { at: start - 2 * HOUR, value: 4 },
+      { at: start - HOUR, value: 2 },
+    ],
+    projection: null,
+    now: start,
+    since: start - 4 * HOUR,
+    dark: false,
+  });
+  const drainPath = drainSvg.match(/<path d="(M[^"]+)" fill="none" stroke="[^"]+" stroke-width="2\.4" \/>/);
+  assert.ok(drainPath, "drain chart should render a continuous line");
+  assert.ok(drainPath[1].includes(",254.00"), "null drain hours should be drawn at 0 (y=254)");
 });
 
  test("forecast time ranges stop at the selected horizon", () => {

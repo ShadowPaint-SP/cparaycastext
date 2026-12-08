@@ -1,4 +1,5 @@
-import { providerOverviewMarkdown } from "../src/quotaChart";
+import { providerOverviewMarkdown, quotaChartMarkdown } from "../src/quotaChart";
+import { displayWindowLabel, orderWindows, shortWindowLabel } from "../src/windowLabels";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -186,16 +187,94 @@ test("any failed xAI billing read rejects the whole quota without falling back t
 });
 
 test("chart titles drop the quota group unless another window of the provider shares its suffix", () => {
-  assert.equal(chartTitle("antigravity", "Gemini Pro / Weekly", ["Gemini Pro / Weekly"]), "Antigravity / Weekly");
+  assert.equal(chartTitle("antigravity", "Gemini Pro / Weekly", ["Gemini Pro / Weekly"]), "Antigravity / 7d");
   assert.equal(
     chartTitle("antigravity", "Gemini Pro / 5h", ["Gemini Pro / 5h", "Gemini Pro / Weekly"]),
     "Antigravity / 5h",
   );
   assert.equal(
     chartTitle("antigravity", "Gemini Flash / 5h", ["Gemini Pro / 5h", "Gemini Flash / 5h"]),
-    "Antigravity / Gemini Flash / 5h",
+    "Antigravity / Gemini Flash 5h",
   );
-  assert.equal(chartTitle("codex", "Weekly", ["5-Hour", "Weekly"]), "Codex / Weekly");
+  assert.equal(
+    chartTitle("antigravity", "Gemini Models / Weekly Limit Remaining", [
+      "Gemini Models / Weekly Limit Remaining",
+      "Gemini Models / Five Hour Limit Remaining",
+    ]),
+    "Antigravity / 7d",
+  );
+  assert.equal(
+    chartTitle("antigravity", "Gemini Models / Weekly Limit Remaining", [
+      "Gemini Models / Weekly Limit Remaining",
+      "Claude and GPT models / Weekly Limit Remaining",
+    ]),
+    "Antigravity / 7d",
+  );
+  assert.equal(
+    chartTitle("antigravity", "Claude and GPT models / Weekly Limit Remaining", [
+      "Gemini Models / Weekly Limit Remaining",
+      "Claude and GPT models / Weekly Limit Remaining",
+    ]),
+    "Antigravity / Claude/GPT 7d",
+  );
+  assert.equal(chartTitle("codex", "Weekly", ["5-Hour", "Weekly"]), "Codex / 7d");
+});
+
+test("window labels shorten Antigravity buckets, rename Weekly to 7d, and put 7d above 5h in details", () => {
+  const agSingle = ["Gemini Models / Weekly Limit Remaining", "Gemini Models / Five Hour Limit Remaining"];
+  assert.equal(shortWindowLabel(agSingle[0], agSingle), "7d");
+  assert.equal(shortWindowLabel(agSingle[1], agSingle), "5h");
+
+  const agMulti = [
+    "Gemini Models / Weekly Limit Remaining",
+    "Gemini Models / Five Hour Limit Remaining",
+    "Claude and GPT models / Weekly Limit Remaining",
+    "Claude and GPT models / Five Hour Limit Remaining",
+  ];
+  assert.equal(shortWindowLabel(agMulti[0], agMulti), "7d");
+  assert.equal(shortWindowLabel(agMulti[1], agMulti), "5h");
+  assert.equal(shortWindowLabel(agMulti[2], agMulti), "Claude/GPT 7d");
+  assert.equal(shortWindowLabel(agMulti[3], agMulti), "Claude/GPT 5h");
+
+  assert.equal(shortWindowLabel("Weekly"), "7d");
+  assert.equal(shortWindowLabel("5-Hour"), "5h");
+  assert.equal(shortWindowLabel("Weekly Opus"), "Opus");
+  assert.equal(displayWindowLabel("Weekly"), "7d");
+  assert.equal(displayWindowLabel("5-Hour"), "5h");
+  assert.equal(displayWindowLabel("Gemini Models / Weekly Limit Remaining"), "7d");
+  assert.equal(displayWindowLabel("Gemini Models / Five Hour Limit Remaining"), "5h");
+  assert.equal(displayWindowLabel("Claude and GPT models / Weekly Limit Remaining"), "Claude/GPT 7d");
+  assert.equal(displayWindowLabel("Claude and GPT models / Five Hour Limit Remaining"), "Claude/GPT 5h");
+
+  assert.deepEqual(
+    orderWindows([{ label: "5-Hour" }, { label: "Weekly" }, { label: "Weekly Opus" }]).map((w) => w.label),
+    ["Weekly", "5-Hour", "Weekly Opus"],
+  );
+  assert.deepEqual(
+    orderWindows([
+      { label: "Claude and GPT models / Five Hour Limit Remaining" },
+      { label: "Claude and GPT models / Weekly Limit Remaining" },
+      { label: "Gemini Models / Five Hour Limit Remaining" },
+      { label: "Gemini Models / Weekly Limit Remaining" },
+    ]).map((w) => w.label),
+    [
+      "Gemini Models / Weekly Limit Remaining",
+      "Gemini Models / Five Hour Limit Remaining",
+      "Claude and GPT models / Weekly Limit Remaining",
+      "Claude and GPT models / Five Hour Limit Remaining",
+    ],
+  );
+
+  const svg = Buffer.from(
+    quotaChartMarkdown([
+      { label: "5-Hour", usedPercent: 0, resetsAt: null },
+      { label: "Weekly", usedPercent: 100, resetsAt: null },
+    ]).match(/base64,([^)]*)/)![1],
+    "base64",
+  ).toString();
+  const idx7d = svg.indexOf(">7d<");
+  const idx5h = svg.indexOf(">5h<");
+  assert.ok(idx7d !== -1 && idx5h !== -1 && idx7d < idx5h, "7d should appear above 5h in details chart");
 });
 
 test("Kimi selects only official quota hosts with canonical credential fields taking precedence", () => {
