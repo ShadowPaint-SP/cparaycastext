@@ -6,11 +6,49 @@ import { tmpdir } from "node:os";
 import { accountRates, DAY, drainHistory, forecast, HOUR, hourlyUsage, Observation, remainingHistory, usageIntervals } from "../src/usageModel";
 import { HistoryStore } from "../src/historyStore";
 import { usageChartSvg } from "../src/usageChart";
+import { summarizeProviderQuota } from "../src/widgets/quotaSummary";
 
 const start = Date.UTC(2026, 9, 26);
 function sample(at: number, left: number, account = "a", resetsAt: number | null = start + 7 * DAY): Observation {
   return { at: start + at * HOUR, left, account, provider: "codex", label: "Weekly", resetsAt };
 }
+
+test("switching the widget window changes remaining capacity and the next reset", () => {
+  const first = {
+    plan: null,
+    windows: [
+      { label: "Weekly", usedPercent: 50, resetsAt: start + DAY },
+      { label: "Claude Models / Weekly", usedPercent: 99, resetsAt: start + HOUR },
+      { label: "5-Hour", usedPercent: 20, resetsAt: start + HOUR },
+      { label: "Unknown", usedPercent: null, resetsAt: start + 1 },
+    ],
+    reset: null,
+  };
+  const second = {
+    plan: null,
+    windows: [
+      { label: "Weekly", usedPercent: 15, resetsAt: start - 1 },
+      { label: "Coding / Session", periodMs: 5 * HOUR, usedPercent: 25, resetsAt: start + 2 * HOUR },
+    ],
+    reset: null,
+  };
+  const quotas = [first, null, second, { plan: null, windows: [{ label: "Weekly Sonnet", usedPercent: 100, resetsAt: null }], reset: null }]
+    .map((quota) => quota && { quota, fetchedAt: start, error: null });
+  assert.deepEqual(summarizeProviderQuota(quotas, "7d", start), {
+    remaining: [50, null, 85, 0],
+    totalLeft: 135,
+    capacity: 300,
+    nextResetAt: start + DAY,
+    staleSince: undefined,
+  });
+  assert.deepEqual(summarizeProviderQuota(quotas, "5h", start), {
+    remaining: [80, null, 75, null],
+    totalLeft: 155,
+    capacity: 200,
+    nextResetAt: start + HOUR,
+    staleSince: undefined,
+  });
+});
 
 test("hourly drain weights unequal sampling intervals by observed time", () => {
   const values = [sample(0, 100), sample(0.25, 95), sample(1, 50)];

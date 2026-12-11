@@ -1,5 +1,6 @@
 import { canUseReset, fetchQuota, loadQuota } from "../src/quota";
 import { observations } from "../src/history";
+import { loadAccountQuota, summarizeProviderQuota } from "../src/widgets/quotaSummary";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { connectionId, listAuthFiles, upstream, pluginQuota, ConnectionChangedError } from "../src/api";
@@ -184,6 +185,38 @@ test("plugin quota keeps its windows and adds a read-only reset status, unknown 
       assert.equal(quota.reset, null);
       assert.ok(!canUseReset(quota.reset));
     }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Claude's idle 5-hour quota and weekly reset survive a rate-limited widget refresh", async () => {
+  const original = globalThis.fetch;
+  globals.__quotaTestPreferences = { baseUrl: "http://claude-widget.example.invalid", managementKey: "example-key" };
+  const account = { ...file, provider: "claude", supports_quota: false, quota_plugin_id: undefined };
+  const reset = Date.now() + 86_400_000;
+  const usage = {
+    five_hour: { utilization: 0, resets_at: null },
+    seven_day: { utilization: 20, resets_at: new Date(reset).toISOString() },
+  };
+  try {
+    mockCpa(() => ({ status: 200, body: usage }));
+    const connection = connectionId();
+    const fresh = await loadAccountQuota(connection, account);
+    const session = summarizeProviderQuota([fresh], "5h");
+    assert.equal(session.totalLeft, 100);
+    assert.equal(session.capacity, 100);
+    assert.equal(session.nextResetAt, undefined);
+
+    mockCpa(() => ({ status: 429, body: { error: { message: "Rate limited" } } }));
+    const lastGood = await loadAccountQuota(connection, account);
+    const weekly = summarizeProviderQuota([lastGood], "7d");
+    assert.equal(weekly.totalLeft, 80);
+    assert.equal(weekly.capacity, 100);
+    assert.equal(weekly.nextResetAt, reset);
+    assert.equal(weekly.staleSince, fresh?.fetchedAt);
+    assert.equal(summarizeProviderQuota([lastGood], "7d", reset + 1).capacity, 0);
+    assert.equal(summarizeProviderQuota([lastGood], "5h").totalLeft, 100);
   } finally {
     globalThis.fetch = original;
   }

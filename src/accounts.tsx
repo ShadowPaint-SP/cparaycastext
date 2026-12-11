@@ -5,8 +5,8 @@ import {
   Color,
   confirmAlert,
   Icon,
-  Image,
   Keyboard,
+  type LaunchProps,
   List,
   openExtensionPreferences,
   showToast,
@@ -29,9 +29,11 @@ import {
 import { canUseReset, percentLeft, QuotaAccount, QuotaResult, spendReset, supportsQuota } from "./quota";
 import { fetchAllQuotas } from "./history";
 import { UsageView } from "./usageView";
-import { providerInfo, providerTitle } from "./providers";
+import { providerIcon } from "./providerIcon";
+import { providerTitle } from "./providers";
 import { providerOverviewMarkdown, quotaChartMarkdown, remainingHex } from "./quotaChart";
 import { displayWindowLabel, orderWindows, shortWindowLabel } from "./windowLabels";
+import { WidgetProviderPicker } from "./widgets/providerPicker";
 
 /**
  * "details": list + detail pane per account. "limits": one line per account with every limit inline.
@@ -47,11 +49,17 @@ const VIEWS: { value: View; title: string; icon: Icon }[] = [
   { value: "drain", title: "Drain Rate", icon: Icon.Waveform },
 ];
 
-export default function Command() {
+export default function Command({
+  launchContext,
+}: LaunchProps<{ launchContext: { chooseWidgetProviders?: boolean } }>) {
   // Remount when the server or key changes, so no kept data or in-flight result from the old connection carries over.
   // Callbacks still held from the old render pass its connection, which the API then refuses.
   const connection = connectionId();
-  return <Accounts key={connection} connection={connection} />;
+  return launchContext?.chooseWidgetProviders ? (
+    <WidgetProviderPicker key={connection} />
+  ) : (
+    <Accounts key={connection} connection={connection} />
+  );
 }
 
 function Accounts({ connection }: { connection: ConnectionId }) {
@@ -615,12 +623,6 @@ function sectionSubtitle(accounts: AuthFile[], quotas: Record<string, QuotaResul
   if (weekly.length === 0) return count;
   const left = Math.round(weekly.reduce((sum, value) => sum + value, 0));
   return `${count} · 7d ${left}% / ${weekly.length * 100}%`;
-}
-
-/** Bundled Management Center logos; monochrome marks follow Raycast’s text color. */
-function providerIcon(provider: string): Image.ImageLike {
-  const info = providerInfo(provider);
-  return info.logo ? { source: info.logo, ...(info.monochrome ? { tintColor: Color.PrimaryText } : {}) } : Icon.Person;
 }
 
 function accountTitle(file: AuthFile | undefined): string | undefined {

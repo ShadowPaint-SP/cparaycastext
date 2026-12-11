@@ -18,6 +18,12 @@ npm run install-raycast
 
 This builds the production version straight into Raycast. It stays installed without the dev server running. Run `npm run install-raycast` again after changing the code. Use `npm run dev` only while developing.
 
+## Provider Quota widget
+
+In Raycast 2.16 or later, open **Manage Widgets** and add **Provider Quota**. Use **Choose Providers** in the widget's Action Panel to select which connected providers appear. In **Configure Widget**, use **Quota Window** to switch between **Weekly** and **5-Hour**.
+
+Each provider has a ring with its logo in the center. Beside it, `135%/200%` means two reporting accounts have 135 percentage points of quota left in the selected window. The card also shows the next reported reset for that window. Hover the ring for the exact reset time and the account breakdown. Raycast fits up to four providers per page at two-thirds width or wider. The widget refreshes about every 15 minutes while Raycast is hidden.
+
 ## What it shows
 
 Every auth file grouped by provider, with:
