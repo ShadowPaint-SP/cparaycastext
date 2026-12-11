@@ -13,6 +13,7 @@ import {
   Toast,
 } from "@raycast/api";
 import { getProgressIcon, useCachedPromise, useCachedState } from "@raycast/utils";
+import { useRef } from "react";
 import {
   ApiError,
   AuthFile,
@@ -27,7 +28,7 @@ import {
   setAuthFileDisabled,
 } from "./api";
 import { canUseReset, percentLeft, QuotaAccount, QuotaResult, spendReset, supportsQuota } from "./quota";
-import { fetchAllQuotas } from "./history";
+import { fetchAllQuotas, type QuotaRefresh } from "./history";
 import { UsageView } from "./usageView";
 import { providerIcon } from "./providerIcon";
 import { providerTitle } from "./providers";
@@ -94,13 +95,20 @@ function Accounts({ connection }: { connection: ConnectionId }) {
         quota_plugin_id,
       }),
     );
-  const quotas = useCachedPromise(fetchAllQuotas, [connection, quotaAccounts], {
-    execute: quotaAccounts.length > 0,
-    keepPreviousData: true,
-  });
+  const manualReload = useRef<QuotaRefresh>(false);
+  const quotas = useCachedPromise(
+    (connection: ConnectionId, accounts: QuotaAccount[]) => {
+      const force = manualReload.current;
+      manualReload.current = false;
+      return fetchAllQuotas(connection, accounts, force);
+    },
+    [connection, quotaAccounts],
+    { execute: quotaAccounts.length > 0, keepPreviousData: true },
+  );
 
-  const reloadAll = () => {
+  const reloadAll = (force: QuotaRefresh = true) => {
     files.revalidate();
+    manualReload.current = force;
     quotas.revalidate();
   };
 
@@ -234,7 +242,7 @@ type ListActions = {
   nextView: (typeof VIEWS)[number];
   switchView: () => void;
   setView: (view: View) => void;
-  reloadAll: () => void;
+  reloadAll: (force?: QuotaRefresh) => void;
   refreshAll: () => void;
   reloadFiles: () => void;
 };
@@ -250,14 +258,14 @@ function AccountItem(props: AccountProps & { actions: ListActions }) {
   const refresh = () =>
     withToast(`Refreshing ${accountTitle(file)}…`, async () => {
       await refreshAuthFile(actions.connection, file);
-      actions.reloadAll();
+      actions.reloadAll({ authIndex: file.auth_index });
       return "Account refreshed";
     });
 
   const toggleDisabled = () =>
     withToast(file.disabled ? "Enabling account…" : "Disabling account…", async () => {
       await setAuthFileDisabled(actions.connection, file, !file.disabled);
-      actions.reloadAll();
+      actions.reloadAll(false);
       return file.disabled ? "Account enabled" : "Account disabled";
     });
 
@@ -289,7 +297,7 @@ function AccountItem(props: AccountProps & { actions: ListActions }) {
     if (!confirmed) return;
     await withToast("Resetting rate limits…", async () => {
       const message = await spendReset(actions.connection, file);
-      actions.reloadAll();
+      actions.reloadAll({ authIndex: file.auth_index });
       return message;
     });
   };
@@ -364,7 +372,7 @@ function CommonActions({ actions }: { actions: ListActions }) {
         title="Reload Quota"
         icon={Icon.Gauge}
         shortcut={{ modifiers: ["cmd", "shift"], key: "r" }}
-        onAction={actions.reloadAll}
+        onAction={() => actions.reloadAll()}
       />
       <ViewActions actions={actions} />
       <OpenManagementCenterAction />

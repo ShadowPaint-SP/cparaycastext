@@ -24,6 +24,8 @@ In Raycast 2.16 or later, open **Manage Widgets** and add **Provider Quota**. Us
 
 Each provider has a ring with its logo in the center. Beside it, `135%/200%` means two reporting accounts have 135 percentage points of quota left in the selected window. The card also shows the next reported reset for that window. Hover the ring for the exact reset time and the account breakdown. Raycast fits up to four providers per page at two-thirds width or wider. The widget refreshes about every 15 minutes while Raycast is hidden.
 
+The widget, Accounts view and background history collector share quota reads. Automatic refreshes reuse each account's latest result for one minute. **Reload Quota** requests a fresh reading and shares any request already in progress.
+
 ## What it shows
 
 Every auth file grouped by provider, with:

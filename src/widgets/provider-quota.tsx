@@ -9,7 +9,7 @@ import {
   Widget,
 } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ApiError, connectionId, listAuthFiles, type AuthFile, type ConnectionId } from "../api";
 import { providerIcon } from "../providerIcon";
 import { providerInfo, providerTitle } from "../providers";
@@ -21,7 +21,16 @@ type WidgetPreferences = Preferences.Widgets.ProviderQuota;
 
 export default function ProviderQuotaWidget() {
   const windowType = getPreferenceValues<WidgetPreferences>().quotaWindow === "5h" ? "5h" : "7d";
-  const { data, error, isLoading, revalidate } = usePromise(loadProviders, [connectionId()], { onError: () => {} });
+  const manualReload = useRef(false);
+  const { data, error, isLoading, revalidate } = usePromise(
+    (connection: ConnectionId) => {
+      const force = manualReload.current;
+      manualReload.current = false;
+      return loadProviders(connection, force);
+    },
+    [connectionId()],
+    { onError: () => {} },
+  );
   useEffect(() => watchProviderSelection(revalidate), [revalidate]);
   const chooseProviders = (
     <Action
@@ -59,7 +68,14 @@ export default function ProviderQuotaWidget() {
             />
           )}
           {!error && data?.providers.length ? chooseProviders : null}
-          <Action title="Reload Quota" icon={Icon.ArrowClockwise} onAction={revalidate} />
+          <Action
+            title="Reload Quota"
+            icon={Icon.ArrowClockwise}
+            onAction={() => {
+              manualReload.current = true;
+              return revalidate();
+            }}
+          />
         </ActionPanel>
       }
     >
@@ -86,12 +102,10 @@ function ProviderGauge({
   const refreshFailed = quotas.some((result) => result?.error);
   const emptyValue = rateLimited ? "Rate limited" : refreshFailed ? "Refresh failed" : `No ${windowType} quota`;
   const tooltip = [
-    capacity > 0 ? `${windowType} quota remaining across reporting accounts` : null,
     staleSince !== undefined ? `Last known quota · ${exactDate(staleSince)}` : null,
-    nextResetAt ? `Next quota reset · ${exactDate(nextResetAt)}` : null,
+    nextResetAt ? `Resets · ${exactDate(nextResetAt)}` : null,
     ...remaining.map(
-      (left, index) =>
-        `Account ${index + 1} · ${left === null ? "Quota unavailable" : `${Math.round(left)}% remaining`}`,
+      (left, index) => `Account ${index + 1} · ${left === null ? "Quota unavailable" : `${Math.round(left)}% left`}`,
     ),
   ]
     .filter(Boolean)
@@ -100,9 +114,9 @@ function ProviderGauge({
   return (
     <Widget.Gauges.Item
       id={provider}
-      title={providerTitle(provider)}
+      title={`${providerTitle(provider)} · ${windowType}`}
       value={capacity > 0 ? `${Math.round(totalLeft)}%/${capacity}%` : emptyValue}
-      subtitle={nextResetAt === undefined ? undefined : `${windowType} reset ${shortDate(nextResetAt)}`}
+      subtitle={nextResetAt === undefined ? undefined : `↻ ${shortDate(nextResetAt)}`}
       color={providerInfo(provider).color}
       fraction={capacity > 0 ? totalLeft / capacity : undefined}
       isStale={staleSince !== undefined}
@@ -125,7 +139,7 @@ function exactDate(ms: number): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(ms);
 }
 
-async function loadProviders(connection: ConnectionId) {
+async function loadProviders(connection: ConnectionId, force: boolean) {
   // Raycast ends widget runs after 30 seconds. Keep completed readings if a provider is slow.
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<null>((resolve) => {
@@ -149,7 +163,7 @@ async function loadProviders(connection: ConnectionId) {
       sorted.slice(0, 12).map(async ([provider, accounts]) => ({
         provider,
         quotas: await Promise.all(
-          accounts.map((account) => Promise.race([loadAccountQuota(connection, account), deadline])),
+          accounts.map((account) => Promise.race([loadAccountQuota(connection, account, force), deadline])),
         ),
       })),
     );

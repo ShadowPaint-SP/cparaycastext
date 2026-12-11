@@ -5,8 +5,12 @@ import { displayWindowLabel, normalizeBucketLabel } from "../windowLabels";
 const PERIODS = { "7d": 7 * 24 * 3_600_000, "5h": 5 * 3_600_000 };
 export type WidgetQuotaWindow = keyof typeof PERIODS;
 
-export async function loadAccountQuota(connection: ConnectionId, account: AuthFile): Promise<QuotaResult | null> {
-  return supportsQuota(account) ? loadQuota(connection, account) : null;
+export async function loadAccountQuota(
+  connection: ConnectionId,
+  account: AuthFile,
+  force = false,
+): Promise<QuotaResult | null> {
+  return supportsQuota(account) ? loadQuota(connection, account, force) : null;
 }
 
 /** Count each reporting account once, preferring its general quota for the selected period. */
